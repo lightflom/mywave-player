@@ -1,0 +1,10 @@
+﻿<resources>
+    <style name="Theme.MyWave" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#FFCC00</item>
+        <item name="colorPrimaryVariant">#E6B800</item>
+        <item name="colorOnPrimary">#0D0D12</item>
+        <item name="android:windowBackground">#0D0D12</item>
+        <item name="android:statusBarColor">#0D0D12</item>
+        <item name="android:navigationBarColor">#15151E</item>
+    </style>
+</resources>
