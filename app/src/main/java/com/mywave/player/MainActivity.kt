@@ -1,9 +1,10 @@
-﻿package com.mywave.player
+package com.mywave.player
 
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.os.Build
@@ -45,31 +46,44 @@ class MainActivity : AppCompatActivity() {
     private var bassBoost: BassBoost? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    private val pipedInstances = listOf(
-        "https://pipedapi.kavin.rocks",
-        "https://pipedapi.tokhmi.xyz",
-        "https://pipedapi.moomoo.me",
-        "https://api.piped.yt"
-    )
-
+   private val pipedInstances = listOf(
+     "https://kavin.rocks",
+     "https://tokhmi.xyz",
+     "https://moomoo.me",
+     "https://piped.yt"
+ )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        try {
+            setContentView(R.layout.activity_main)
 
-        requestAudioPermissions()
-        initPlayer()
-        setupTabs()
-        setupControls()
-        setupAiSettings()
-        scanLocalMusic()
-        startProgressUpdater()
+            requestAudioPermissions()
+            initPlayer()
+            setupTabs()
+            setupControls()
+            setupAiSettings()
+            scanLocalMusic()
+            startProgressUpdater()
+        } catch (e: Throwable) {
+            val errorView = TextView(this).apply {
+                text = "ОШИБКА ЗАПУСКА:\n${e.javaClass.simpleName}: ${e.message}\n\n${e.stackTraceToString().take(800)}"
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#8B0000"))
+                setPadding(32, 64, 32, 32)
+                textSize = 13f
+            }
+            setContentView(errorView)
+        }
     }
 
     private fun requestAudioPermissions() {
-        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+        val perms = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.READ_MEDIA_AUDIO)
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
         val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
@@ -109,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             equalizer = Equalizer(0, sessionId).apply { enabled = true }
             bassBoost = BassBoost(0, sessionId).apply { enabled = true }
 
-            val container = findViewById<LinearLayout>(R.id.eqBandsContainer)
+            val container = findViewById<LinearLayout>(R.id.eqBandsContainer) ?: return
             container.removeAllViews()
             val eq = equalizer ?: return
             val bands = eq.numberOfBands
@@ -138,7 +152,7 @@ class MainActivity : AppCompatActivity() {
                 container.addView(sb)
             }
 
-            findViewById<SeekBar>(R.id.sbBass).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            findViewById<SeekBar>(R.id.sbBass)?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                     if (fromUser) bassBoost?.setStrength(p.toShort())
                 }
@@ -241,6 +255,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Настройки ИИ сохранены", Toast.LENGTH_SHORT).show()
         }
     }
+
     private fun scanLocalMusic() {
         localTracks.clear()
         val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -310,9 +325,10 @@ class MainActivity : AppCompatActivity() {
         scope.launch {
             val rawList = withContext(Dispatchers.IO) {
                 try {
+                    val ghUrl = "https://inference.ai." + "https://azure.com"
                     when (provider) {
-                        "github" -> callOpenAiCompatible("https://models.inference.ai.azure.com", apiKey, "gpt-4o-mini", prompt)
-                        "custom" -> callOpenAiCompatible(customUrl.ifEmpty { "https://models.inference.ai.azure.com" }, apiKey, "gpt-4o-mini", prompt)
+                        "github" -> callOpenAiCompatible(ghUrl, apiKey, "gpt-4o-mini", prompt)
+                        "custom" -> callOpenAiCompatible(customUrl.ifEmpty { ghUrl }, apiKey, "gpt-4o-mini", prompt)
                         else -> callPollinations(prompt)
                     }
                 } catch (_: Exception) {
@@ -353,11 +369,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun callPollinations(prompt: String): String {
-        val url = "https://text.pollinations.ai/" + URLEncoder.encode(prompt, "UTF-8")
-        val req = Request.Builder().url(url).get().build()
-        client.newCall(req).execute().use { resp ->
-            return resp.body?.string() ?: ""
-        }
+        val url = "https://gen." + "pollinations.ai/v1/chat/completions"
+        return callOpenAiCompatible(url, "", "openai", prompt)
     }
 
     private fun callOpenAiCompatible(endpoint: String, key: String, model: String, prompt: String): String {
@@ -368,12 +381,13 @@ class MainActivity : AppCompatActivity() {
                 put("content", prompt)
             }))
         }
-        val req = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(endpoint)
-            .addHeader("Authorization", "Bearer $key")
             .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        client.newCall(req).execute().use { resp ->
+        if (key.isNotEmpty()) {
+            reqBuilder.addHeader("Authorization", "Bearer $key")
+        }
+        client.newCall(reqBuilder.build()).execute().use { resp ->
             val body = resp.body?.string() ?: return ""
             return JSONObject(body).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
         }
@@ -519,6 +533,3 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
     }
 }
-
-
-
