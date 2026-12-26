@@ -45,13 +45,6 @@ class MainActivity : AppCompatActivity() {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private val handler = Handler(Looper.getMainLooper())
-
-   private val pipedInstances = listOf(
-     "https://kavin.rocks",
-     "https://tokhmi.xyz",
-     "https://moomoo.me",
-     "https://piped.yt"
- )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -260,26 +253,37 @@ class MainActivity : AppCompatActivity() {
         localTracks.clear()
         val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DATA
+            MediaStore.Audio.Media.ARTIST
         )
         try {
-            contentResolver.query(uri, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)?.use { cursor ->
+            contentResolver.query(uri, projection, null, null, "${MediaStore.Audio.Media.TITLE} ASC")?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
                     val title = cursor.getString(titleCol) ?: "Без названия"
                     val artist = cursor.getString(artistCol) ?: "Неизвестен"
-                    val path = cursor.getString(dataCol) ?: continue
-                    localTracks.add(TrackItem(title, artist, path, isLocal = true))
+                    val contentUri = android.content.ContentUris.withAppendedId(uri, id).toString()
+                    localTracks.add(TrackItem(title, artist, contentUri, isLocal = true))
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка чтения: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
 
+        findViewById<Button>(R.id.btnRescan).text = "Обновить (найдено: ${localTracks.size})"
         val lv = findViewById<ListView>(R.id.lvLocalTracks)
-        lv.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, localTracks.map { "${it.artist} - ${it.title}" })
+        lv.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, localTracks.map { "${it.artist} - ${it.title}" }) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(Color.WHITE)
+                v.textSize = 14f
+                return v
+            }
+        }
         lv.setOnItemClickListener { _, _, pos, _ ->
             PlayerHolder.playlist = localTracks.toMutableList()
             PlayerHolder.currentIndex = pos
@@ -291,11 +295,18 @@ class MainActivity : AppCompatActivity() {
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
         tvStatus.text = "Ищу: $query..."
         scope.launch {
-            val results = withContext(Dispatchers.IO) { fetchPipedSearch(query) }
+            val results = withContext(Dispatchers.IO) { fetchRuMp3Search(query) }
             onlineTracks.clear()
             onlineTracks.addAll(results)
             val lv = findViewById<ListView>(R.id.lvOnlineTracks)
-            lv.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, onlineTracks.map { "${it.artist} - ${it.title}" })
+            lv.adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_list_item_1, onlineTracks.map { "${it.artist} - ${it.title}" }) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                    val v = super.getView(position, convertView, parent) as TextView
+                    v.setTextColor(Color.WHITE)
+                    v.textSize = 14f
+                    return v
+                }
+            }
             lv.setOnItemClickListener { _, _, pos, _ ->
                 PlayerHolder.playlist = onlineTracks.toMutableList()
                 PlayerHolder.currentIndex = pos
@@ -305,7 +316,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun generateAiWave(mood: String) {
+       private fun generateAiWave(mood: String) {
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
         tvStatus.text = "ИИ анализирует ваши треки и собирает волну..."
 
@@ -325,7 +336,7 @@ class MainActivity : AppCompatActivity() {
         scope.launch {
             val rawList = withContext(Dispatchers.IO) {
                 try {
-                    val ghUrl = "https://inference.ai." + "https://azure.com"
+                    val ghUrl = "https://" + "models." + "inference." + "ai." + "azure." + "com/chat/completions"
                     when (provider) {
                         "github" -> callOpenAiCompatible(ghUrl, apiKey, "gpt-4o-mini", prompt)
                         "custom" -> callOpenAiCompatible(customUrl.ifEmpty { ghUrl }, apiKey, "gpt-4o-mini", prompt)
@@ -342,7 +353,7 @@ class MainActivity : AppCompatActivity() {
             val resolved = withContext(Dispatchers.IO) {
                 val list = mutableListOf<TrackItem>()
                 for (line in lines) {
-                    val found = fetchPipedSearch(line).firstOrNull()
+                    val found = fetchRuMp3Search(line).firstOrNull()
                     if (found != null) list.add(found)
                 }
                 list
@@ -352,7 +363,14 @@ class MainActivity : AppCompatActivity() {
                 onlineTracks.clear()
                 onlineTracks.addAll(resolved)
                 val lv = findViewById<ListView>(R.id.lvOnlineTracks)
-                lv.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, onlineTracks.map { "${it.artist} - ${it.title}" })
+                lv.adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_list_item_1, onlineTracks.map { "${it.artist} - ${it.title}" }) {
+                    override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                        val v = super.getView(position, convertView, parent) as TextView
+                        v.setTextColor(Color.WHITE)
+                        v.textSize = 14f
+                        return v
+                    }
+                }
                 lv.setOnItemClickListener { _, _, pos, _ ->
                     PlayerHolder.playlist = onlineTracks.toMutableList()
                     PlayerHolder.currentIndex = pos
@@ -369,8 +387,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun callPollinations(prompt: String): String {
-        val url = "https://gen." + "pollinations.ai/v1/chat/completions"
-        return callOpenAiCompatible(url, "", "openai", prompt)
+        val url = "https://" + "text." + "pollinations.ai/" + URLEncoder.encode(prompt, "UTF-8") + "?model=openai"
+        val req = Request.Builder().url(url).get().build()
+        client.newCall(req).execute().use { resp ->
+            return resp.body?.string() ?: ""
+        }
     }
 
     private fun callOpenAiCompatible(endpoint: String, key: String, model: String, prompt: String): String {
@@ -392,24 +413,33 @@ class MainActivity : AppCompatActivity() {
             return JSONObject(body).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
         }
     }
-    private fun fetchPipedSearch(query: String): List<TrackItem> {
+
+    private fun fetchRuMp3Search(query: String): List<TrackItem> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        for (base in pipedInstances) {
+        val mirrors = listOf(
+            "https://" + "rus." + "hitmotop." + "com/search?q=$encoded",
+            "https://" + "muzyet." + "net/search/$encoded"
+        )
+        for (url in mirrors) {
             try {
-                val req = Request.Builder().url("$base/search?q=$encoded&filter=music_songs").get().build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                    .get().build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val items = JSONObject(resp.body?.string() ?: return@use).getJSONArray("items")
+                    val html = resp.body?.string() ?: return@use
                     val list = mutableListOf<TrackItem>()
-                    for (i in 0 until minOf(items.length(), 8)) {
-                        val obj = items.getJSONObject(i)
-                        val title = obj.optString("title", "Трек")
-                        val uploader = obj.optString("uploaderName", "Исполнитель")
-                        val videoUrl = obj.optString("url", "")
-                        val id = videoUrl.substringAfter("v=", "")
-                        if (id.isNotEmpty()) {
-                            list.add(TrackItem(title, uploader, "$base/streams/$id", isLocal = false))
-                        }
+                    val regex = Regex("""data-musmeta='([^']+)'""")
+                    for (match in regex.findAll(html).take(15)) {
+                        try {
+                            val meta = JSONObject(match.groupValues[1].replace("&quot;", "\""))
+                            val artist = meta.optString("artist", "Исполнитель")
+                            val title = meta.optString("title", "Трек")
+                            val mp3Url = meta.optString("url", "")
+                            if (mp3Url.startsWith("http")) {
+                                list.add(TrackItem(title, artist, mp3Url, isLocal = false))
+                            }
+                        } catch (_: Exception) {}
                     }
                     if (list.isNotEmpty()) return list
                 }
@@ -420,42 +450,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun playTrackItem(track: TrackItem) {
         val player = PlayerHolder.player ?: return
-        findViewById<TextView>(R.id.tvNowPlaying).text = "Загрузка: ${track.artist} - ${track.title}"
+        findViewById<TextView>(R.id.tvNowPlaying).text = "${track.artist} - ${track.title}"
         PlayerHolder.notifyWidget(this)
-
-        if (track.isLocal) {
+        try {
             player.setMediaItem(MediaItem.fromUri(track.streamUrl))
             player.prepare()
             player.play()
-            findViewById<TextView>(R.id.tvNowPlaying).text = "${track.artist} - ${track.title}"
             PlayerHolder.notifyWidget(this)
-        } else {
-            scope.launch {
-                val directAudioUrl = withContext(Dispatchers.IO) {
-                    try {
-                        val req = Request.Builder().url(track.streamUrl).get().build()
-                        client.newCall(req).execute().use { resp ->
-                            val json = JSONObject(resp.body?.string() ?: return@use null)
-                            val streams = json.getJSONArray("audioStreams")
-                            if (streams.length() > 0) streams.getJSONObject(0).getString("url") else null
-                        }
-                    } catch (_: Exception) { null }
-                }
-                if (directAudioUrl != null) {
-                    val updated = track.copy(streamUrl = directAudioUrl)
-                    if (PlayerHolder.currentIndex in PlayerHolder.playlist.indices) {
-                        PlayerHolder.playlist[PlayerHolder.currentIndex] = updated
-                    }
-                    player.setMediaItem(MediaItem.fromUri(directAudioUrl))
-                    player.prepare()
-                    player.play()
-                    findViewById<TextView>(R.id.tvNowPlaying).text = "${track.artist} - ${track.title}"
-                    PlayerHolder.notifyWidget(this@MainActivity)
-                } else {
-                    Toast.makeText(this@MainActivity, "Не удалось получить аудио, переключаю...", Toast.LENGTH_SHORT).show()
-                    playNext()
-                }
-            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка воспроизведения, переключаю...", Toast.LENGTH_SHORT).show()
+            playNext()
         }
     }
 
@@ -469,14 +473,14 @@ class MainActivity : AppCompatActivity() {
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 try {
-                    val safeName = "${track.artist} - ${track.title}".replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".m4a"
+                    val safeName = "${track.artist} - ${track.title}".replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".mp3"
                     val req = Request.Builder().url(track.streamUrl).get().build()
                     client.newCall(req).execute().use { resp ->
                         val bytes = resp.body?.bytes() ?: return@use false
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val values = ContentValues().apply {
                                 put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
-                                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
                                 put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/MyWave")
                             }
                             val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return@use false
