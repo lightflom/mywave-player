@@ -414,32 +414,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun fetchRuMp3Search(query: String): List<TrackItem> {
+       private fun fetchRuMp3Search(query: String): List<TrackItem> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val mirrors = listOf(
-            "https://" + "rus." + "hitmotop." + "com/search?q=$encoded",
-            "https://" + "muzyet." + "net/search/$encoded"
+        val nodes = listOf(
+            "https://" + "discoveryprovider." + "audius.co",
+            "https://" + "discoveryprovider2." + "audius.co",
+            "https://" + "discoveryprovider3." + "audius.co"
         )
-        for (url in mirrors) {
+        for (node in nodes) {
             try {
+                val url = "$node/v1/tracks/search?query=$encoded&app_name=MyWavePlayer"
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                    .header("Accept", "application/json")
                     .get().build()
                 client.newCall(req).execute().use { resp ->
-                    val html = resp.body?.string() ?: return@use
+                    if (!resp.isSuccessful) return@use
+                    val root = JSONObject(resp.body?.string() ?: return@use)
+                    val data = root.optJSONArray("data") ?: return@use
                     val list = mutableListOf<TrackItem>()
-                    val regex = Regex("""data-musmeta='([^']+)'""")
-                    for (match in regex.findAll(html).take(15)) {
-                        try {
-                            val meta = JSONObject(match.groupValues[1].replace("&quot;", "\""))
-                            val artist = meta.optString("artist", "Исполнитель")
-                            val title = meta.optString("title", "Трек")
-                            val mp3Url = meta.optString("url", "")
-                            if (mp3Url.startsWith("http")) {
-                                list.add(TrackItem(title, artist, mp3Url, isLocal = false))
-                            }
-                        } catch (_: Exception) {}
+                    for (i in 0 until minOf(data.length(), 15)) {
+                        val item = data.getJSONObject(i)
+                        val id = item.optString("id", "")
+                        val title = item.optString("title", "Без названия")
+                        val user = item.optJSONObject("user")
+                        val artist = user?.optString("name", "Исполнитель") ?: "Исполнитель"
+                        if (id.isNotEmpty()) {
+                            val streamUrl = "$node/v1/tracks/$id/stream?app_name=MyWavePlayer"
+                            list.add(TrackItem(title, artist, streamUrl, isLocal = false))
+                        }
                     }
                     if (list.isNotEmpty()) return list
                 }
@@ -447,6 +450,7 @@ class MainActivity : AppCompatActivity() {
         }
         return emptyList()
     }
+
 
     private fun playTrackItem(track: TrackItem) {
         val player = PlayerHolder.player ?: return
